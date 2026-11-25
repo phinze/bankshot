@@ -123,41 +123,33 @@ func formatForwardRollup(connectionInfo string, events []ForwardEvent) (title, b
 	return title, body
 }
 
-// NotifyOpProxy posts a notification for a proxied 1Password CLI request,
-// naming who asked. The daemon posts it before running op, so it lands next
-// to the 1Password prompt it explains.
-func (n *Notifier) NotifyOpProxy(args []string, origin string) {
+// NotifyRequest posts a notification about a request acting as the user,
+// such as a 1Password read or an ssh agent sign. The daemon posts it before
+// the request runs, so it lands next to any prompt it explains. thread
+// groups related notifications in Notification Center.
+func (n *Notifier) NotifyRequest(title, subtitle, body, thread string) {
 	if n.helperPath == "" {
 		return
 	}
-
-	cmdline := "op"
-	if len(args) > 0 {
-		cmdline = "op " + strings.Join(args, " ")
+	args := []string{"--title", title, "--body", body}
+	if subtitle != "" {
+		args = append(args, "--subtitle", subtitle)
 	}
-	// Truncate long command lines
-	if len(cmdline) > 80 {
-		cmdline = cmdline[:77] + "..."
+	if thread != "" {
+		args = append(args, "--thread", thread)
 	}
-
-	body := cmdline
-	if origin != "" {
-		body = origin + "\n" + cmdline
-	}
-	n.send("--title", "1Password request", "--body", body)
+	n.send(args...)
 }
 
-// NotifyAgent posts a notification that a remote caller is about to use the
-// ssh agent, naming it and its command line.
-func (n *Notifier) NotifyAgent(origin, command string) {
-	if n.helperPath == "" {
-		return
+// joinLines joins the non-empty lines of a notification body.
+func joinLines(lines ...string) string {
+	var kept []string
+	for _, l := range lines {
+		if l != "" {
+			kept = append(kept, l)
+		}
 	}
-	body := origin
-	if command != "" {
-		body = origin + "\n" + command
-	}
-	n.send("--title", "ssh agent request", "--body", body)
+	return strings.Join(kept, "\n")
 }
 
 // NotifyClipboard posts a notification that a remote caller took the

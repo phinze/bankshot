@@ -35,6 +35,9 @@ const (
 	// CommandClipboardFile asks for the clipboard's image, or the image or
 	// video file copied there, as a file: its bytes follow the response.
 	CommandClipboardFile CommandType = "clipboard-file"
+	// CommandActivity lists recent requests that acted as the user on the
+	// daemon's machine. Local callers only.
+	CommandActivity CommandType = "activity"
 )
 
 // Request represents a command request from client to daemon
@@ -58,6 +61,17 @@ type Origin struct {
 	Rig     string   `json:"rig,omitempty"`     // RIG_ID from the caller's environment
 	Session string   `json:"session,omitempty"` // Claude Code session id, shortened
 	Command string   `json:"command,omitempty"` // caller's command line, shortened
+	// RigTitle is the rig's human name ("mac sync app"), from rig info.
+	RigTitle string `json:"rig_title,omitempty"`
+	// Action says what the caller is doing in words ("git push to
+	// github.com"), when the monitor recognizes its command line.
+	Action string `json:"action,omitempty"`
+	// Reason is why the caller says it's asking. ReasonSource says where it
+	// came from: "env" for BANKSHOT_REASON in the caller's environment, or
+	// "claude" for the description of the Claude Code session's latest
+	// command, which may be a step behind the request.
+	Reason       string `json:"reason,omitempty"`
+	ReasonSource string `json:"reason_source,omitempty"`
 }
 
 // String renders the origin as one caption line, e.g.
@@ -172,6 +186,26 @@ type OpProxyResponse struct {
 	Stdout   string `json:"stdout"`
 	Stderr   string `json:"stderr"`
 	ExitCode int    `json:"exit_code"`
+}
+
+// ActivityRequest is the payload of CommandActivity.
+type ActivityRequest struct {
+	Limit int `json:"limit,omitempty"` // 0 means everything the daemon remembers
+}
+
+// ActivityEntry is one remembered request.
+type ActivityEntry struct {
+	Time       string `json:"time"` // RFC 3339
+	Kind       string `json:"kind"` // "op" or "agent"
+	Caller     string `json:"caller"`
+	Subject    string `json:"subject"`
+	Outcome    string `json:"outcome,omitempty"`
+	DurationMS int64  `json:"duration_ms,omitempty"`
+}
+
+// ActivityResponse lists remembered requests, oldest first.
+type ActivityResponse struct {
+	Entries []ActivityEntry `json:"entries"`
 }
 
 // ClipboardRequest is the payload of CommandClipboard. Peek only asks

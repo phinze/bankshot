@@ -36,11 +36,17 @@ func DescribeOrigin(pid int) *protocol.Origin {
 	o.Chain = chain
 	o.Cwd = ResolveProcessCwd(pid)
 	o.Command = processCommand(pid)
+	o.Action = describeAction(processArgs(pid))
 	env := processEnv(pid)
 	o.Rig = env["RIG_ID"]
-	if s := env["CLAUDE_CODE_SESSION_ID"]; s != "" {
-		o.Session = s[:min(8, len(s))]
+	if o.Rig != "" {
+		o.RigTitle = rigTitle(o.Rig, env["RIG_BASEDIR"])
 	}
+	session := env["CLAUDE_CODE_SESSION_ID"]
+	if session != "" {
+		o.Session = session[:min(8, len(session))]
+	}
+	o.Reason, o.ReasonSource = callerReason(env["BANKSHOT_REASON"], session)
 	return o
 }
 
@@ -77,6 +83,15 @@ func processCommand(pid int) string {
 		cmd = cmd[:97] + "..."
 	}
 	return cmd
+}
+
+// processArgs reads pid's argv from /proc, in full.
+func processArgs(pid int) []string {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/cmdline", pid))
+	if err != nil {
+		return nil
+	}
+	return strings.Split(strings.TrimRight(string(data), "\x00"), "\x00")
 }
 
 // processEnv reads pid's environment from /proc.

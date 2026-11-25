@@ -97,6 +97,8 @@
             mkdir -p "$out/Applications/BankshotNotify.app/Contents/MacOS"
             cp bankshot-notify "$out/Applications/BankshotNotify.app/Contents/MacOS/"
             cp Info.plist "$out/Applications/BankshotNotify.app/Contents/Info.plist"
+            mkdir -p "$out/Applications/BankshotNotify.app/Contents/Resources"
+            cp BankshotNotify.icns "$out/Applications/BankshotNotify.app/Contents/Resources/"
           '';
         };
       };

@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/phinze/bankshot/pkg/activity"
 	"github.com/phinze/bankshot/pkg/clipboard"
 	"github.com/phinze/bankshot/pkg/config"
 	"github.com/phinze/bankshot/pkg/forwarder"
@@ -41,6 +42,7 @@ type Daemon struct {
 	gate        *tailnet.Gate
 	verify      func(ctx context.Context, relayAddr, id string) error // tailnet.Verify; swapped in tests
 	agentToasts agentToasts
+	activity    *activity.Log
 	busyMu      sync.Mutex
 	busy        map[string]bool // "node:port" forwards already reported busy
 	notifier    *notify.Notifier
@@ -65,6 +67,7 @@ func New(cfg *config.Config, logger *slog.Logger) *Daemon {
 		clipboard: clipboard.System{},
 		startTime: time.Now(),
 		busy:      make(map[string]bool),
+		activity:  activity.New(),
 		verify:    tailnet.Verify,
 	}
 	if cfg.Tailnet.Enabled {
@@ -365,6 +368,8 @@ func (d *Daemon) handleCommand(req *protocol.Request, p *peer) *protocol.Respons
 		return d.handleOpProxyCommand(req)
 	case protocol.CommandClipboard:
 		return d.handleClipboardCommand(req)
+	case protocol.CommandActivity:
+		return d.handleActivityCommand(req)
 	default:
 		return protocol.NewErrorResponse(req.ID, fmt.Errorf("unknown command type: %s", req.Type))
 	}
@@ -700,19 +705,33 @@ func (d *Daemon) handleOpProxyCommand(req *protocol.Request) *protocol.Response 
 		return protocol.NewErrorResponse(req.ID, err)
 	}
 
-	// Say who's asking before op runs, so the toast arrives alongside any
-	// 1Password prompt rather than after it.
+	// Say what's being read and who's asking before op runs, so the toast
+	// arrives alongside any 1Password prompt rather than after it.
 	var origin string
 	if req.Origin != nil {
 		origin = req.Origin.String()
 		d.logger.Info("Running op for remote caller", "args", opReq.Args, "origin", origin)
 	}
-	d.notifier.NotifyOpProxy(opReq.Args, origin)
+	subject := opproxy.Describe(opReq.Args)
+	callerKey := describeCaller(req.Origin)
+	t := opToast(req.Origin, subject, d.activity.Novelty("op", callerKey, subject.Key()))
+	d.notifier.NotifyRequest(t.Title, t.Subtitle, t.Body, t.Thread)
+	id := d.activity.Add(activity.Entry{
+		Kind: "op", Caller: origin, CallerKey: callerKey,
+		Subject: subject.Summary() + detailSuffix(subject.Detail()), SubjectKey: subject.Key(),
+	})
+	started := time.Now()
 
 	opResp, err := d.opProxy.Execute(opReq)
 	if err != nil {
+		d.activity.Finish(id, "error: "+err.Error(), time.Since(started))
 		return protocol.NewErrorResponse(req.ID, err)
 	}
+	outcome := "ok"
+	if opResp.ExitCode != 0 {
+		outcome = fmt.Sprintf("exit %d", opResp.ExitCode)
+	}
+	d.activity.Finish(id, outcome, time.Since(started))
 
 	resp, err := protocol.NewSuccessResponse(req.ID, opResp)
 	if err != nil {
@@ -906,4 +925,51 @@ func (d *Daemon) reconcileLoop() {
 			}
 		}
 	}
+}
+
+// describeCaller groups a caller's requests for history: by rig when there
+// is one, since a rig is the unit of work a person recognizes, and otherwise
+// by host and process chain.
+func describeCaller(o *protocol.Origin) string {
+	if o == nil {
+		return "local"
+	}
+	if o.Rig != "" {
+		return "rig " + o.Rig
+	}
+	return o.Node + " " + strings.Join(o.Chain, " ")
+}
+
+func detailSuffix(detail string) string {
+	if detail == "" {
+		return ""
+	}
+	return " (" + detail + ")"
+}
+
+// handleActivityCommand lists recent requests that acted as the user here.
+// handleCommand refuses it from tailnet peers, so only local callers see it.
+func (d *Daemon) handleActivityCommand(req *protocol.Request) *protocol.Response {
+	var actReq protocol.ActivityRequest
+	if len(req.Payload) > 0 {
+		if err := json.Unmarshal(req.Payload, &actReq); err != nil {
+			return protocol.NewErrorResponse(req.ID, fmt.Errorf("invalid activity request: %w", err))
+		}
+	}
+	var out protocol.ActivityResponse
+	for _, e := range d.activity.Recent(actReq.Limit) {
+		out.Entries = append(out.Entries, protocol.ActivityEntry{
+			Time:       e.Time.Format(time.RFC3339),
+			Kind:       e.Kind,
+			Caller:     e.Caller,
+			Subject:    e.Subject,
+			Outcome:    e.Outcome,
+			DurationMS: e.Duration.Milliseconds(),
+		})
+	}
+	resp, err := protocol.NewSuccessResponse(req.ID, out)
+	if err != nil {
+		return protocol.NewErrorResponse(req.ID, err)
+	}
+	return resp
 }

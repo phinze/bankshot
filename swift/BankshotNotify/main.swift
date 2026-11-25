@@ -5,8 +5,10 @@ import UserNotifications
 
 struct Args {
     var title: String = ""
+    var subtitle: String = ""
     var body: String = ""
     var url: String = ""
+    var thread: String = ""
 }
 
 func parseArgs() -> Args {
@@ -18,9 +20,15 @@ func parseArgs() -> Args {
         case "--title":
             i += 1
             if i < argv.count { args.title = argv[i] }
+        case "--subtitle":
+            i += 1
+            if i < argv.count { args.subtitle = argv[i] }
         case "--body":
             i += 1
             if i < argv.count { args.body = argv[i] }
+        case "--thread":
+            i += 1
+            if i < argv.count { args.thread = argv[i] }
         case "--url":
             i += 1
             if i < argv.count { args.url = argv[i] }
@@ -73,7 +81,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationCenterDele
     func postNotification(center: UNUserNotificationCenter) {
         let content = UNMutableNotificationContent()
         content.title = args.title
+        content.subtitle = args.subtitle
         content.body = args.body
+        if !args.thread.isEmpty {
+            content.threadIdentifier = args.thread
+        }
         content.sound = .default
 
         if !args.url.isEmpty {

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/mitchellh/go-homedir"
+	"github.com/phinze/bankshot/pkg/activity"
 	"github.com/phinze/bankshot/pkg/protocol"
 	"github.com/phinze/bankshot/pkg/sshagent"
 )
@@ -81,9 +82,19 @@ func (d *Daemon) serveAgent(conn net.Conn, reader *bufio.Reader, req *protocol.R
 	}{reader, conn}, upstream, sshagent.Hooks{
 		Sign: func() {
 			d.logger.Info("Agent sign for remote caller", "origin", origin, "command", req.Origin.Command)
+			callerKey := describeCaller(req.Origin)
 			if d.agentToasts.due(caller) {
-				d.notifier.NotifyAgent(origin, req.Origin.Command)
+				t := agentToast(req.Origin, d.activity.Novelty("agent", callerKey, ""))
+				d.notifier.NotifyRequest(t.Title, t.Subtitle, t.Body, t.Thread)
 			}
+			subject := req.Origin.Action
+			if subject == "" {
+				subject = req.Origin.Command
+			}
+			id := d.activity.Add(activity.Entry{
+				Kind: "agent", Caller: origin, CallerKey: callerKey, Subject: subject,
+			})
+			d.activity.Finish(id, "sign requested", 0)
 		},
 		Refused: func(msgType byte) {
 			d.logger.Warn("Refused agent message from remote caller", "type", msgType, "origin", origin)
