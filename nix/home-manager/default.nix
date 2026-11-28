@@ -105,6 +105,29 @@ in {
           activation, with the same identity as the notification helper.
         '';
       };
+
+      configSync = {
+        stateDir = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          example = "/Users/me/.local/state/nix-config-sync-darwin";
+          description = ''
+            State directory of a configuration sync that builds updates and
+            waits for Install. While its pending.json exists, the menubar
+            badges and shows the update with an Install button; status.json
+            says how the install is going. Needs configSync.command too.
+          '';
+        };
+
+        command = mkOption {
+          type = types.nullOr types.str;
+          default = null;
+          description = ''
+            The sync's command. The menubar runs `<command> install` for the
+            Install button and `<command> kick` to check for updates.
+          '';
+        };
+      };
     };
 
     notifySigningIdentity = mkOption {
@@ -303,6 +326,9 @@ in {
         ProgramArguments = [
           "${menuApp}/Contents/MacOS/bankshot-menu"
           "--socket" daemonSocket
+        ] ++ lib.optionals (cfg.menu.configSync.stateDir != null && cfg.menu.configSync.command != null) [
+          "--sync-state" cfg.menu.configSync.stateDir
+          "--sync-command" cfg.menu.configSync.command
         ];
         EnvironmentVariables.BANKSHOT_MENU_BUILD = "${cfg.menu.package}";
         RunAtLoad = true;

@@ -2,8 +2,8 @@ import AppKit
 import SwiftUI
 
 /// The menu bar icon: a key, filled while a request is in flight (an op read
-/// waiting on 1Password), dimmed when bankshotd isn't answering. No count:
-/// the log isn't an inbox.
+/// waiting on 1Password), dimmed when bankshotd isn't answering. The log
+/// never counts; only what needs Paul does (an update waiting for Install).
 struct MenuBarLabel: View {
     @ObservedObject var store: ActivityStore
     @Environment(\.openWindow) private var openWindow
@@ -20,7 +20,12 @@ struct MenuBarLabel: View {
     }
 
     @ViewBuilder private var icon: some View {
-        if store.problem != nil {
+        if store.needsYou > 0 {
+            HStack(spacing: 3) {
+                Image(systemName: "key.horizontal.fill")
+                Text("\(store.needsYou)").monospacedDigit()
+            }
+        } else if store.problem != nil {
             Image(systemName: "key.horizontal")
                 .symbolRenderingMode(.hierarchical)
                 .opacity(0.5)
@@ -46,6 +51,7 @@ struct PanelView: View {
         VStack(spacing: 0) {
             header
             Divider()
+            InboxSection(store: store)
             content
             Divider()
             footer
@@ -67,6 +73,9 @@ struct PanelView: View {
             } else {
             Menu {
                 Button("Open Activity Window") { showWindow(nil) }
+                if store.configSync != nil {
+                    Button("Check for Configuration Updates") { store.checkForUpdates() }
+                }
                 Divider()
                 Button("Quit Bankshot Menu") { NSApp.terminate(nil) }
             } label: {
@@ -86,6 +95,7 @@ struct PanelView: View {
     }
 
     private var summary: String {
+        if store.sync.offer != nil { return "An update is ready to install" }
         if let problem = store.problem { return problem }
         let running = store.running.count
         if running > 0 { return running == 1 ? "1 request waiting" : "\(running) requests waiting" }

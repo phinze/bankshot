@@ -34,7 +34,8 @@ struct BankshotMenuApp: App {
     private let store: ActivityStore
 
     init() {
-        store = ActivityStore(client: DaemonClient(socketPath: socketPath()))
+        store = ActivityStore(client: DaemonClient(socketPath: socketPath()),
+                              configSync: ConfigSync.fromArguments())
         // `--render-panel out.png` draws the menu bar panel offscreen and
         // exits: a way to look at it without clicking the menu bar.
         if let out = flagValue("--render-panel") {

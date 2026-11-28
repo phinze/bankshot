@@ -236,6 +236,14 @@ waiting on 1Password. **Show All Activity** opens a
 window with the whole log, which you can filter by kind or by requester and
 search.
 
+Above the log, the menubar shows what does need you. It reads that from a
+configuration sync's files, not from the daemon. Point
+`programs.bankshot.menu.configSync.stateDir` and `.command` at a sync that
+writes `pending.json` while an update waits for Install and `status.json`
+for its progress. While an update waits, the key shows a count and the panel
+shows the update's revision and commits with an **Install** button, which
+runs `<command> install`. That's the only thing that counts on the key.
+
 The menubar reads the daemon's activity log over its local socket every
 couple of seconds and changes nothing. Its source is in `swift/BankshotMenu`.
 To look at it without clicking the menu bar, `bankshot-menu --render-panel

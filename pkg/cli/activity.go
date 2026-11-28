@@ -41,6 +41,9 @@ the last 500 on disk, so they survive a restart.`,
 				return fmt.Errorf("failed to parse activity: %w", err)
 			}
 			if asJSON {
+				if act.Entries == nil {
+					act.Entries = []protocol.ActivityEntry{}
+				}
 				enc := json.NewEncoder(cmd.OutOrStdout())
 				enc.SetIndent("", "  ")
 				return enc.Encode(act.Entries)

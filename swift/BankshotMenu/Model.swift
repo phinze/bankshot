@@ -144,6 +144,16 @@ enum Formatting {
 
     static func long(_ d: Date) -> String { full.string(from: d) }
 
+    /// "just now", "4 min ago", "2 hr ago", "3 days ago".
+    static func ago(_ d: Date, now: Date = Date()) -> String {
+        let s = now.timeIntervalSince(d)
+        if s < 60 { return "just now" }
+        if s < 3600 { return "\(Int(s / 60)) min ago" }
+        if s < 86400 { return "\(Int(s / 3600)) hr ago" }
+        let days = Int(s / 86400)
+        return days == 1 ? "yesterday" : "\(days) days ago"
+    }
+
     /// Section a list by day: "Today", "Yesterday", "Tuesday", "Nov 25".
     static func dayHeading(_ d: Date, now: Date = Date()) -> String {
         let cal = Calendar.current
