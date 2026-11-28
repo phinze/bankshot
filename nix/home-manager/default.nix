@@ -28,6 +28,32 @@ with lib; let
   } // cfg.settings;
   
   configFile = yamlFormat.generate "bankshot-config.yaml" configData;
+
+  # The daemon's local socket, for the menubar to read activity from.
+  daemonSocket =
+    let addr = configData.address; in
+    if lib.hasPrefix "~/" addr
+    then "${config.home.homeDirectory}/${lib.removePrefix "~/" addr}"
+    else addr;
+
+  menuApp = "${config.home.homeDirectory}/Applications/BankshotMenu.app";
+
+  # Copies an app bundle out of the store into ~/Applications and signs it
+  # there: notification permission and a stable identity both want a
+  # mutable bundle at a fixed path with a real signature.
+  installApp = name: src: ''
+    app_src=${lib.escapeShellArg src}
+    app_dst="$HOME/Applications/${name}"
+    mkdir -p "$HOME/Applications"
+    rm -rf "$app_dst"
+    cp -R "$app_src" "$app_dst"
+    chmod -R u+w "$app_dst"
+    if [ -n "$identity" ]; then
+      run /usr/bin/codesign --force --deep -s "$identity" "$app_dst"
+    else
+      run /usr/bin/codesign --force --deep -s - "$app_dst"
+    fi
+  '';
 in {
   options.programs.bankshot = {
     enable = mkEnableOption "bankshot - open URLs, paste, op and ssh-agent from remote hosts, and forward ports on request";
@@ -54,6 +80,31 @@ in {
         Set to null to disable notifications. The app bundle is copied to
         ~/Applications and code-signed at activation time.
       '';
+    };
+
+    menu = {
+      enable = mkOption {
+        type = types.bool;
+        default = false;
+        description = ''
+          Run the bankshot menubar on macOS: recent 1Password reads and ssh
+          agent signs from remote callers, with what's new since you last
+          looked, and a window with the full log. Needs the daemon.
+        '';
+      };
+
+      package = mkOption {
+        type = types.nullOr types.package;
+        default =
+          if bankshotPackages != null && (bankshotPackages.${pkgs.stdenv.hostPlatform.system} ? bankshot-menu)
+          then bankshotPackages.${pkgs.stdenv.hostPlatform.system}.bankshot-menu
+          else null;
+        defaultText = literalExpression "bankshot-menu on darwin, null otherwise";
+        description = ''
+          The menubar app. It's copied to ~/Applications and signed at
+          activation, with the same identity as the notification helper.
+        '';
+      };
     };
 
     notifySigningIdentity = mkOption {
@@ -191,7 +242,10 @@ in {
     };
   };
 
-  config = mkIf cfg.enable {
+  config = let
+    menuEnabled = cfg.menu.enable && cfg.menu.package != null
+      && cfg.daemon.enable && pkgs.stdenv.hostPlatform.isDarwin;
+  in mkIf cfg.enable {
     home.packages = [cfg.package]
       ++ lib.optional cfg.enableXdgOpen (pkgs.runCommand "bankshot-xdg-open" {} ''
         mkdir -p $out/bin
@@ -206,21 +260,14 @@ in {
         ln -s ${cfg.package}/bin/bankshot $out/bin/wl-paste
       '');
 
-    # Install and code-sign the notification helper app bundle.
+    # Install and code-sign the notification helper and the menubar app.
     # UNUserNotificationCenter requires a signed app bundle to allow
     # notification authorization. We copy to ~/Applications so the
     # bundle is mutable (Nix store is read-only) and sign it there.
-    home.activation.bankshotNotify = lib.mkIf (cfg.notifyPackage != null) (
-      lib.hm.dag.entryAfter ["writeBoundary"] ''
-        app_src="${cfg.notifyPackage}/Applications/BankshotNotify.app"
-        app_dst="$HOME/Applications/BankshotNotify.app"
-
-        # Copy app bundle (overwrite previous version)
-        mkdir -p "$HOME/Applications"
-        rm -rf "$app_dst"
-        cp -R "$app_src" "$app_dst"
-        chmod -R u+w "$app_dst"
-
+    # Before setupLaunchAgents, so a restarted menubar agent finds the new
+    # bundle in place.
+    home.activation.bankshotNotify = lib.mkIf (cfg.notifyPackage != null || menuEnabled) (
+      lib.hm.dag.entryBetween ["setupLaunchAgents"] ["writeBoundary"] ''
         # Sign: use explicit identity, or auto-detect Developer ID, or ad-hoc
         identity=""
         ${lib.optionalString (cfg.notifySigningIdentity != null) ''
@@ -239,13 +286,33 @@ in {
           done
         fi
 
-        if [ -n "$identity" ]; then
-          run /usr/bin/codesign --force --deep -s "$identity" "$app_dst"
-        else
-          run /usr/bin/codesign --force --deep -s - "$app_dst"
-        fi
+        ${lib.optionalString (cfg.notifyPackage != null)
+          (installApp "BankshotNotify.app" "${cfg.notifyPackage}/Applications/BankshotNotify.app")}
+        ${lib.optionalString menuEnabled
+          (installApp "BankshotMenu.app" "${cfg.menu.package}/Applications/BankshotMenu.app")}
       ''
     );
+
+    # The menubar. A Quit from its menu exits cleanly and stays quit until
+    # the next login; a crash brings it back. The bundle sits at a fixed
+    # path, so the store path rides along in the environment: a new build
+    # changes the plist, and home-manager restarts the agent onto it.
+    launchd.agents.bankshot-menu = mkIf menuEnabled {
+      enable = true;
+      config = {
+        ProgramArguments = [
+          "${menuApp}/Contents/MacOS/bankshot-menu"
+          "--socket" daemonSocket
+        ];
+        EnvironmentVariables.BANKSHOT_MENU_BUILD = "${cfg.menu.package}";
+        RunAtLoad = true;
+        KeepAlive.SuccessfulExit = false;
+        ProcessType = "Interactive";
+        LimitLoadToSessionType = "Aqua";
+        StandardOutPath = "${config.home.homeDirectory}/Library/Logs/bankshot-menu.log";
+        StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/bankshot-menu.log";
+      };
+    };
 
     # Launchd agent for daemon (macOS)
     launchd.agents.bankshot = mkIf (cfg.daemon.enable && pkgs.stdenv.hostPlatform.isDarwin) {

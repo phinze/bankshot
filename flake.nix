@@ -101,6 +101,38 @@
             cp BankshotNotify.icns "$out/Applications/BankshotNotify.app/Contents/Resources/"
           '';
         };
+
+        # The menubar: recent requests that acted as the user, from
+        # bankshotd's activity log. SwiftUI's MenuBarExtra and Window scenes
+        # need macOS 13.
+        bankshot-menu = pkgs.swiftPackages.stdenv.mkDerivation {
+          pname = "bankshot-menu";
+          version = "1.0";
+
+          src = ./swift/BankshotMenu;
+
+          nativeBuildInputs = [pkgs.swiftPackages.swift];
+
+          buildPhase = ''
+            swiftc \
+              -O \
+              -parse-as-library \
+              -target ${pkgs.stdenv.hostPlatform.darwinArch}-apple-macos13.0 \
+              -framework SwiftUI \
+              -framework AppKit \
+              -o bankshot-menu \
+              *.swift
+          '';
+
+          installPhase = ''
+            app="$out/Applications/BankshotMenu.app/Contents"
+            mkdir -p "$app/MacOS" "$app/Resources"
+            cp bankshot-menu "$app/MacOS/"
+            cp Info.plist "$app/Info.plist"
+            cp BankshotMenu.icns "$app/Resources/"
+          '';
+
+        };
       };
 
       apps.default = flake-utils.lib.mkApp {
