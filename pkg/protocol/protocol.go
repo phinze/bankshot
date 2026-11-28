@@ -195,12 +195,22 @@ type ActivityRequest struct {
 
 // ActivityEntry is one remembered request.
 type ActivityEntry struct {
+	// ID only grows, across daemon restarts too, so a viewer can tell what
+	// arrived since it last looked.
+	ID         int    `json:"id"`
 	Time       string `json:"time"` // RFC 3339
 	Kind       string `json:"kind"` // "op" or "agent"
 	Caller     string `json:"caller"`
 	Subject    string `json:"subject"`
 	Outcome    string `json:"outcome,omitempty"`
 	DurationMS int64  `json:"duration_ms,omitempty"`
+
+	// The caller in parts, from its Origin.
+	Node         string `json:"node,omitempty"`
+	Rig          string `json:"rig,omitempty"`
+	RigTitle     string `json:"rig_title,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+	ReasonSource string `json:"reason_source,omitempty"`
 }
 
 // ActivityResponse lists remembered requests, oldest first.

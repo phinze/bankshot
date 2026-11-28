@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/mitchellh/go-homedir"
-	"github.com/phinze/bankshot/pkg/activity"
 	"github.com/phinze/bankshot/pkg/protocol"
 	"github.com/phinze/bankshot/pkg/sshagent"
 )
@@ -91,9 +90,9 @@ func (d *Daemon) serveAgent(conn net.Conn, reader *bufio.Reader, req *protocol.R
 			if subject == "" {
 				subject = req.Origin.Command
 			}
-			id := d.activity.Add(activity.Entry{
-				Kind: "agent", Caller: origin, CallerKey: callerKey, Subject: subject,
-			})
+			e := activityEntry(req.Origin)
+			e.Kind, e.Caller, e.CallerKey, e.Subject = "agent", origin, callerKey, subject
+			id := d.activity.Add(e)
 			d.activity.Finish(id, "sign requested", 0)
 		},
 		Refused: func(msgType byte) {

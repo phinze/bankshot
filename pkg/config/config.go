@@ -27,6 +27,12 @@ type Config struct {
 	// When set, desktop notifications are posted for new port forwards.
 	NotifyCommand string `yaml:"notify_command,omitempty"`
 
+	// ActivityLog is where the daemon keeps its record of requests that
+	// acted as the user, so it survives restarts. Empty means the default:
+	// bankshot/activity.jsonl under the user's config directory
+	// (~/Library/Application Support on macOS). "none" keeps it in memory.
+	ActivityLog string `yaml:"activity_log,omitempty"`
+
 	// OpProxy configuration (for proxying 1Password CLI requests)
 	OpProxy OpProxyConfig `yaml:"op_proxy,omitempty"`
 

@@ -17,6 +17,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/mitchellh/go-homedir"
 	"github.com/phinze/bankshot/pkg/activity"
 	"github.com/phinze/bankshot/pkg/clipboard"
 	"github.com/phinze/bankshot/pkg/config"
@@ -129,6 +130,19 @@ func (d *Daemon) Run() error {
 					"path", socketDir,
 					"mode", mode.Perm())
 			}
+		}
+	}
+
+	// Keep the activity log on disk so history and "seen N×" outlive a
+	// restart. Failing here only costs that, so it doesn't stop the daemon.
+	if path, err := activityLogPath(d.config.ActivityLog); err != nil {
+		d.logger.Warn("Activity log stays in memory", "error", err)
+	} else if path != "" {
+		if err := d.activity.Open(path); err != nil {
+			d.logger.Warn("Activity log stays in memory", "path", path, "error", err)
+		} else {
+			defer func() { _ = d.activity.Close() }()
+			d.logger.Info("Activity log", "path", path)
 		}
 	}
 
@@ -318,7 +332,9 @@ func (d *Daemon) handleConnection(conn net.Conn, p *peer) {
 		return
 	}
 
-	if isConnectivityProbe(req) {
+	// Probes and the menubar's activity polls arrive every few seconds;
+	// keep them out of the info log.
+	if isConnectivityProbe(req) || req.Type == protocol.CommandActivity {
 		d.logger.Debug("Received command", "type", req.Type, "id", req.ID, "remote", remoteAddr)
 	} else {
 		d.logger.Info("Received command", "type", req.Type, "id", req.ID, "remote", remoteAddr)
@@ -716,10 +732,10 @@ func (d *Daemon) handleOpProxyCommand(req *protocol.Request) *protocol.Response 
 	callerKey := describeCaller(req.Origin)
 	t := opToast(req.Origin, subject, d.activity.Novelty("op", callerKey, subject.Key()))
 	d.notifier.NotifyRequest(t.Title, t.Subtitle, t.Body, t.Thread)
-	id := d.activity.Add(activity.Entry{
-		Kind: "op", Caller: origin, CallerKey: callerKey,
-		Subject: subject.Summary() + detailSuffix(subject.Detail()), SubjectKey: subject.Key(),
-	})
+	e := activityEntry(req.Origin)
+	e.Kind, e.Caller, e.CallerKey = "op", origin, callerKey
+	e.Subject, e.SubjectKey = subject.Summary()+detailSuffix(subject.Detail()), subject.Key()
+	id := d.activity.Add(e)
 	started := time.Now()
 
 	opResp, err := d.opProxy.Execute(opReq)
@@ -940,6 +956,35 @@ func describeCaller(o *protocol.Origin) string {
 	return o.Node + " " + strings.Join(o.Chain, " ")
 }
 
+// activityEntry starts an activity entry with the parts of the caller a
+// richer view (the menubar) shows separately.
+func activityEntry(o *protocol.Origin) activity.Entry {
+	if o == nil {
+		return activity.Entry{}
+	}
+	return activity.Entry{
+		Node: o.Node, Rig: o.Rig, RigTitle: o.RigTitle,
+		Reason: o.Reason, ReasonSource: o.ReasonSource,
+	}
+}
+
+// activityLogPath resolves the activity_log setting: "" for the default
+// location, "none" for memory only (returned as "").
+func activityLogPath(setting string) (string, error) {
+	switch setting {
+	case "none":
+		return "", nil
+	case "":
+		dir, err := os.UserConfigDir()
+		if err != nil {
+			return "", err
+		}
+		return filepath.Join(dir, "bankshot", "activity.jsonl"), nil
+	default:
+		return homedir.Expand(setting)
+	}
+}
+
 func detailSuffix(detail string) string {
 	if detail == "" {
 		return ""
@@ -959,12 +1004,18 @@ func (d *Daemon) handleActivityCommand(req *protocol.Request) *protocol.Response
 	var out protocol.ActivityResponse
 	for _, e := range d.activity.Recent(actReq.Limit) {
 		out.Entries = append(out.Entries, protocol.ActivityEntry{
-			Time:       e.Time.Format(time.RFC3339),
-			Kind:       e.Kind,
-			Caller:     e.Caller,
-			Subject:    e.Subject,
-			Outcome:    e.Outcome,
-			DurationMS: e.Duration.Milliseconds(),
+			ID:           e.ID,
+			Time:         e.Time.Format(time.RFC3339),
+			Kind:         e.Kind,
+			Caller:       e.Caller,
+			Subject:      e.Subject,
+			Outcome:      e.Outcome,
+			DurationMS:   e.Duration.Milliseconds(),
+			Node:         e.Node,
+			Rig:          e.Rig,
+			RigTitle:     e.RigTitle,
+			Reason:       e.Reason,
+			ReasonSource: e.ReasonSource,
 		})
 	}
 	resp, err := protocol.NewSuccessResponse(req.ID, out)

@@ -18,7 +18,8 @@ func TestOpProxyRecordsActivity(t *testing.T) {
 	d.config.OpProxy.OpPath = echo
 
 	op := request(t, protocol.CommandOpProxy, protocol.OpProxyRequest{Args: []string{"read", "op://cli/github-token/credential"}})
-	op.Origin = &protocol.Origin{Node: "foxtrotbase", Rig: "hopwatch", Chain: []string{"claude", "op"}}
+	op.Origin = &protocol.Origin{Node: "foxtrotbase", Rig: "hopwatch", Chain: []string{"claude", "op"},
+		RigTitle: "hop watch", Reason: "Push the branch", ReasonSource: "claude"}
 	if resp := d.handleCommand(op, nil); !resp.Success {
 		t.Fatalf("op-proxy failed: %s", resp.Error)
 	}
@@ -39,6 +40,10 @@ func TestOpProxyRecordsActivity(t *testing.T) {
 		e.Subject != "read github-token (vault cli · item github-token · field credential)" ||
 		e.Caller != "foxtrotbase · rig hopwatch · claude › op" {
 		t.Errorf("unexpected entry: %+v", e)
+	}
+	if e.ID != 1 || e.Node != "foxtrotbase" || e.Rig != "hopwatch" || e.RigTitle != "hop watch" ||
+		e.Reason != "Push the branch" || e.ReasonSource != "claude" {
+		t.Errorf("caller parts missing: %+v", e)
 	}
 	if got := d.activity.Novelty("op", "rig hopwatch", "cli/github-token/credential"); got[:6] != "Seen 1" {
 		t.Errorf("second read should be familiar, got %q", got)
