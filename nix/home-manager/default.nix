@@ -318,7 +318,8 @@ in {
     );
 
     # The menubar. A Quit from its menu exits cleanly and stays quit until
-    # the next login; a crash brings it back. The bundle sits at a fixed
+    # the next login, or until the app is opened, which starts this agent by
+    # its label; a crash brings it back. The bundle sits at a fixed
     # path, so the store path rides along in the environment: a new build
     # changes the plist, and home-manager restarts the agent onto it.
     launchd.agents.bankshot-menu = mkIf menuEnabled {

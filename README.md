@@ -236,6 +236,11 @@ waiting on 1Password. **Show All Activity** opens a
 window with the whole log, which you can filter by kind or by requester and
 search.
 
+While that window is open, Bankshot is in the Dock and Cmd-Tab like any app.
+Quitting it there closes the window and leaves the key in the menu bar; **Quit
+Bankshot Menu** in the panel's menu quits it for good. Open the app again to
+bring it back.
+
 Above the log, the menubar shows what does need you. It reads that from a
 configuration sync's files, not from the daemon. Point
 `programs.bankshot.menu.configSync.stateDir` and `.command` at a sync that

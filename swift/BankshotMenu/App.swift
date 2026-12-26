@@ -19,11 +19,58 @@ func flagValue(_ name: String) -> String? {
     return args[i + 1]
 }
 
+/// Opened from Finder or Spotlight, the app gets none of the settings its
+/// launchd agent passes. If Home Manager set up that agent, start it instead:
+/// it's configured, and launchd brings it back after a crash.
+func handOffToAgent() -> Bool {
+    guard CommandLine.arguments.count == 1 else { return false }
+    let p = Process()
+    p.executableURL = URL(fileURLWithPath: "/bin/launchctl")
+    p.arguments = ["kickstart", "gui/\(getuid())/org.nix-community.home.bankshot-menu"]
+    p.standardOutput = FileHandle.nullDevice
+    p.standardError = FileHandle.nullDevice
+    guard (try? p.run()) != nil else { return false }
+    p.waitUntilExit()
+    return p.terminationStatus == 0
+}
+
+/// Keeps the key in the menu bar when the window's app is quit.
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    /// Set by the panel's Quit, the one that means the whole app.
+    static var quitting = false
+    var store: ActivityStore?
+
+    /// Cmd-Q, or Quit from the Dock, with the window open is about the window:
+    /// close it and stay in the menu bar. Logging out still quits.
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        let window = ActivityWindowController.shared
+        if AppDelegate.quitting || !window.isOpen || isLoggingOut { return .terminateNow }
+        window.close()
+        return .terminateCancel
+    }
+
+    /// The system's quit event carries a reason only on log out, restart and
+    /// shut down.
+    private var isLoggingOut: Bool {
+        let why = AEKeyword(0x7768_793F)  // 'why?', kAEQuitReason
+        guard let event = NSAppleEventManager.shared().currentAppleEvent else { return false }
+        return event.attributeDescriptor(forKeyword: why) != nil || event.paramDescriptor(forKeyword: why) != nil
+    }
+
+    /// Opening the app again while it's running shows the window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        if let store { ActivityWindowController.shared.show(store) }
+        return false
+    }
+}
+
 @main
 struct BankshotMenuApp: App {
+    @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     private let store: ActivityStore
 
     init() {
+        if handOffToAgent() { exit(0) }
         store = ActivityStore(client: DaemonClient(socketPath: socketPath()),
                               configSync: ConfigSync.fromArguments())
         // `--render-panel out.png` draws the menu bar panel offscreen and
@@ -33,6 +80,7 @@ struct BankshotMenuApp: App {
             exit(0)
         }
         store.start()
+        delegate.store = store
     }
 
     var body: some Scene {
@@ -46,6 +94,10 @@ struct BankshotMenuApp: App {
             CommandGroup(replacing: .newItem) {
                 Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
                     .keyboardShortcut("w")
+            }
+            CommandGroup(replacing: .appTermination) {
+                Button("Close to Menu Bar") { NSApp.terminate(nil) }
+                    .keyboardShortcut("q")
             }
         }
     }

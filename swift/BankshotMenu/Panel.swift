@@ -73,7 +73,10 @@ struct PanelView: View {
                     Button("Check for Configuration Updates") { store.checkForUpdates() }
                 }
                 Divider()
-                Button("Quit Bankshot Menu") { NSApp.terminate(nil) }
+                Button("Quit Bankshot Menu") {
+                    AppDelegate.quitting = true
+                    NSApp.terminate(nil)
+                }
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.system(size: 14))

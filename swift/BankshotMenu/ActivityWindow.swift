@@ -354,6 +354,10 @@ final class ActivityWindowController: NSObject, NSWindowDelegate, NSToolbarDeleg
         }
     }
 
+    var isOpen: Bool { window.map { $0.isVisible || $0.isMiniaturized } ?? false }
+
+    func close() { window?.close() }
+
     private func makeWindow(_ store: ActivityStore) -> NSWindow {
         let window = NSWindow(contentViewController: NSHostingController(
             rootView: ActivityWindow(store: store, chrome: chrome)))
