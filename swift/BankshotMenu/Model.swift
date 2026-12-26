@@ -1,7 +1,8 @@
 import Foundation
 
 /// One request bankshotd served as the user, as `bankshot activity --json`
-/// and the daemon's activity command report it.
+/// and the daemon's activity command report it. A configuration update that
+/// landed is an entry too, so both read as one timeline.
 struct Entry: Codable, Identifiable, Equatable, Hashable {
     let id: Int
     let time: String
@@ -15,6 +16,10 @@ struct Entry: Codable, Identifiable, Equatable, Hashable {
     var rigTitle: String?
     var reason: String?
     var reasonSource: String?
+    /// Set when this is an install rather than a request.
+    var landed: ConfigSync.Landed? = nil
+    /// Place in the merged timeline, oldest first.
+    var order = 0
 
     enum CodingKeys: String, CodingKey {
         case id, time, kind, caller, subject, outcome, node, rig, reason
@@ -25,11 +30,20 @@ struct Entry: Codable, Identifiable, Equatable, Hashable {
 
     private static let iso = ISO8601DateFormatter()
 
+    /// Requests and installs in one list, newest first. Each comes in newest first.
+    static func timeline(requests: [Entry], landed: [ConfigSync.Landed]) -> [Entry] {
+        let installs = landed.map(Entry.init(landed:))
+        var out = (requests + installs).map { ($0.date, $0) }.sorted { $0.0 > $1.0 }.map(\.1)
+        for i in out.indices { out[i].order = out.count - i }
+        return out
+    }
+
     var date: Date { Entry.iso.date(from: time) ?? .distantPast }
 
     /// Who asked, in the fewest words that still say it: the rig's title,
     /// else its id, else the host.
     var requester: String {
+        if landed != nil { return "Configuration" }
         if let t = rigTitle, !t.isEmpty { return t }
         if let r = rig, !r.isEmpty { return "rig \(r)" }
         if let n = node, !n.isEmpty { return n }
@@ -38,6 +52,7 @@ struct Entry: Codable, Identifiable, Equatable, Hashable {
 
     /// The subject without its parenthesized detail: "read github-token".
     var headline: String {
+        if landed != nil { return subject }
         if let r = subject.range(of: " (") { return String(subject[..<r.lowerBound]) }
         return subject.isEmpty ? kindLabel : subject
     }
@@ -73,6 +88,7 @@ struct Entry: Codable, Identifiable, Equatable, Hashable {
 
     /// Why, as the caller gave it.
     var why: String? {
+        if let landed { return landed.summary }
         guard let r = reason, !r.isEmpty else { return nil }
         return reasonSource == "claude" ? "Latest step: \(r)" : "“\(r)”"
     }
@@ -81,6 +97,7 @@ struct Entry: Codable, Identifiable, Equatable, Hashable {
         switch kind {
         case "op": return "1Password"
         case "agent": return "SSH key"
+        case "config": return "Configuration"
         default: return kind
         }
     }
@@ -105,6 +122,22 @@ struct Entry: Codable, Identifiable, Equatable, Hashable {
     var durationLabel: String? {
         guard let ms = durationMS, ms > 0 else { return nil }
         return ms < 1000 ? "\(ms) ms" : String(format: "%.1f s", Double(ms) / 1000)
+    }
+}
+
+extension Entry {
+    init(landed: ConfigSync.Landed) {
+        // Requests count up from 1, so a negative ID can't be one of theirs.
+        self.init(id: -Int(max(1, landed.date.timeIntervalSince1970)), time: landed.installedAt, kind: "config", caller: "",
+                  subject: landed.commits.first?.1 ?? "Routine updates", outcome: "ok", landed: landed)
+    }
+}
+
+extension ConfigSync.Landed {
+    /// What came along with the headline change: "Landed · updated rex, iso".
+    var summary: String {
+        guard let updates, !updates.isEmpty else { return "Landed" }
+        return "Landed · updated \(updates.joined(separator: ", "))"
     }
 }
 

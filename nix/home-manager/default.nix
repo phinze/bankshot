@@ -115,7 +115,8 @@ in {
             State directory of a configuration sync that builds updates and
             waits for Install. While its pending.json exists, the menubar
             badges and shows the update with an Install button; status.json
-            says how the install is going. Needs configSync.command too.
+            says how the install is going, and an optional history.jsonl
+            lists what has landed. Needs configSync.command too.
           '';
         };
 

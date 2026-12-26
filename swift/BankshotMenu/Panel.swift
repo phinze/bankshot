@@ -37,8 +37,8 @@ struct MenuBarLabel: View {
     }
 }
 
-/// The panel that drops from the menu bar: the latest requests, newest
-/// first by day, and a way into the full log.
+/// The panel that drops from the menu bar: the latest requests and landed
+/// updates, newest first by day, and a way into the full log.
 struct PanelView: View {
     @ObservedObject var store: ActivityStore
     /// Lays out without AppKit-backed views, which ImageRenderer can't draw.
@@ -114,7 +114,7 @@ struct PanelView: View {
             EmptyState(symbol: "bolt.horizontal.circle", title: "Can't reach bankshotd", message: problem)
         } else if !store.loaded {
             ProgressView().frame(maxWidth: .infinity, minHeight: 120)
-        } else if store.entries.isEmpty {
+        } else if store.timeline.isEmpty {
             EmptyState(symbol: "checkmark.shield", title: "No requests yet",
                        message: "1Password reads and SSH key signs from your other machines show up here.")
         } else {
@@ -147,14 +147,14 @@ struct PanelView: View {
 
     private var listHeight: CGFloat {
         // Grow with the list up to a comfortable panel, then scroll.
-        let rows = min(store.entries.count, maxRows)
+        let rows = min(store.timeline.count, maxRows)
         return min(CGFloat(rows) * 58 + 40, 440)
     }
 
     private struct Section { let title: String; let entries: [Entry] }
 
     private func sections(now: Date) -> [Section] {
-        let shown = Array(store.entries.prefix(maxRows))
+        let shown = Array(store.timeline.prefix(maxRows))
         var out: [Section] = []
         var current: (String, [Entry])?
         for e in shown {
@@ -177,8 +177,8 @@ struct PanelView: View {
             HStack {
                 Text("Show All Activity")
                 Spacer()
-                if store.entries.count > maxRows {
-                    Text("\(store.entries.count)").foregroundColor(.secondary).monospacedDigit()
+                if store.timeline.count > maxRows {
+                    Text("\(store.timeline.count)").foregroundColor(.secondary).monospacedDigit()
                 }
                 Image(systemName: "chevron.right").font(.system(size: 10, weight: .semibold)).foregroundColor(.secondary)
             }
@@ -223,18 +223,22 @@ private struct PanelRow: View {
                     Text(entry.headline)
                         .font(.system(size: 13, weight: .medium))
                         .lineLimit(1)
-                        .truncationMode(.middle)
+                        .truncationMode(entry.landed == nil ? .middle : .tail)
                     Spacer(minLength: 4)
                     Text(Formatting.clock(entry.date, now: now))
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                         .monospacedDigit()
                 }
-                Text(byline)
-                    .font(.system(size: 11))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                if let why = entry.why {
+                if let landed = entry.landed {
+                    LandedDetail(landed: landed)
+                } else {
+                    Text(byline)
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+                if entry.landed == nil, let why = entry.why {
                     Text(why)
                         .font(.system(size: 11))
                         .foregroundStyle(.tertiary)
@@ -254,6 +258,29 @@ private struct PanelRow: View {
         var parts = [entry.requester]
         if let d = entry.where_ { parts.append(d) }
         return parts.joined(separator: " · ")
+    }
+}
+
+/// Under an install's first change: the others someone wrote, then what
+/// routine bumps moved, in one line.
+private struct LandedDetail: View {
+    let landed: ConfigSync.Landed
+
+    private let maxCommits = 3
+
+    var body: some View {
+        ForEach(Array(landed.commits.prefix(maxCommits).dropFirst().enumerated()), id: \.offset) { _, c in
+            Text(c.1).font(.system(size: 13, weight: .medium)).lineLimit(1)
+        }
+        if landed.commits.count > maxCommits {
+            Text("and \(landed.commits.count - maxCommits) more")
+                .font(.system(size: 11))
+                .foregroundColor(.secondary)
+        }
+        Text(landed.summary)
+            .font(.system(size: 11))
+            .foregroundColor(.secondary)
+            .lineLimit(1)
     }
 }
 

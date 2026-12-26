@@ -3,7 +3,7 @@ import SwiftUI
 
 /// What the sidebar narrows the log to.
 enum Scope: Hashable {
-    case all, onePassword, ssh, failed
+    case all, onePassword, ssh, config, failed
     case requester(String)
 }
 
@@ -13,7 +13,7 @@ struct ActivityWindow: View {
     @ObservedObject var store: ActivityStore
     @State private var scope: Scope? = .all
     @State private var search = ""
-    @State private var sortOrder = [KeyPathComparator(\Entry.id, order: .reverse)]
+    @State private var sortOrder = [KeyPathComparator(\Entry.order, order: .reverse)]
 
     var body: some View {
         NavigationSplitView {
@@ -24,8 +24,12 @@ struct ActivityWindow: View {
                 .navigationSplitViewColumnWidth(min: 460, ideal: 620)
         } detail: {
             Group {
-                if let id = store.selection, let entry = store.entries.first(where: { $0.id == id }) {
-                    DetailView(entry: entry)
+                if let id = store.selection, let entry = store.timeline.first(where: { $0.id == id }) {
+                    if let landed = entry.landed {
+                        LandedDetailView(entry: entry, landed: landed)
+                    } else {
+                        DetailView(entry: entry)
+                    }
                 } else {
                     EmptyState(symbol: "sidebar.right", title: "No Selection", message: "Pick a request to see who asked, why, and how it ended.")
                         .frame(maxHeight: .infinity)
@@ -45,6 +49,7 @@ struct ActivityWindow: View {
         case .all: return "All Activity"
         case .onePassword: return "1Password"
         case .ssh: return "SSH Keys"
+        case .config: return "Configuration"
         case .failed: return "Failed"
         case .requester(let r): return r
         }
@@ -52,15 +57,22 @@ struct ActivityWindow: View {
 
     private var subtitle: String {
         let n = rows.count
-        return n == 1 ? "1 request" : "\(n) requests"
+        let noun: String
+        switch scope ?? .all {
+        case .all: noun = store.sync.landed.isEmpty ? "request" : "event"
+        case .config: noun = "update"
+        default: noun = "request"
+        }
+        return n == 1 ? "1 \(noun)" : "\(n) \(noun)s"
     }
 
     private var rows: [Entry] {
-        var list = store.entries.filter { e in
+        var list = store.timeline.filter { e in
             switch scope ?? .all {
             case .all: return true
             case .onePassword: return e.kind == "op"
             case .ssh: return e.kind == "agent"
+            case .config: return e.landed != nil
             case .failed: return e.state == .failed
             case .requester(let r): return e.requester == r
             }
@@ -68,7 +80,8 @@ struct ActivityWindow: View {
         let q = search.trimmingCharacters(in: .whitespaces)
         if !q.isEmpty {
             list = list.filter { e in
-                [e.subject, e.caller, e.requester, e.reason ?? "", e.outcome ?? ""]
+                ([e.subject, e.caller, e.requester, e.reason ?? "", e.outcome ?? ""]
+                    + (e.landed.map { [$0.revision] + ($0.changes ?? []) + ($0.updates ?? []) } ?? []))
                     .contains { $0.localizedCaseInsensitiveContains(q) }
             }
         }
@@ -77,7 +90,7 @@ struct ActivityWindow: View {
 
     private var table: some View {
         Table(rows, selection: $store.selection, sortOrder: $sortOrder) {
-            TableColumn("Time", value: \.id) { e in
+            TableColumn("Time", value: \.order) { e in
                 Text(Formatting.short(e.date)).monospacedDigit().foregroundColor(.secondary)
                     .help(Formatting.long(e.date))
             }
@@ -124,9 +137,12 @@ private struct Sidebar: View {
     var body: some View {
         List(selection: $scope) {
             Section {
-                item("All Activity", "tray.full", .all, count: store.entries.count)
+                item("All Activity", "tray.full", .all, count: store.timeline.count)
                 item("1Password", "key.fill", .onePassword, count: store.entries.filter { $0.kind == "op" }.count)
                 item("SSH Keys", "terminal.fill", .ssh, count: store.entries.filter { $0.kind == "agent" }.count)
+                if !store.sync.landed.isEmpty {
+                    item("Configuration", "arrow.down.circle.fill", .config, count: store.sync.landed.count)
+                }
                 let failed = store.entries.filter { $0.state == .failed }.count
                 if failed > 0 { item("Failed", "exclamationmark.triangle.fill", .failed, count: failed) }
             }
@@ -216,6 +232,47 @@ private struct DetailView: View {
                     if let r = entry.rig, !r.isEmpty { Field("Rig ID") { Text(r).font(.system(.body, design: .monospaced)) } }
                     if let n = entry.node, !n.isEmpty { Field("Host") { Text(n) } }
                     Field("Caller") { Text(entry.caller.isEmpty ? "Local caller" : entry.caller) }
+                }
+            }
+            .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+/// One configuration update that landed: when, and everything it brought in.
+private struct LandedDetailView: View {
+    let entry: Entry
+    let landed: ConfigSync.Landed
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(alignment: .center, spacing: 12) {
+                    KindTile(kind: entry.kind, size: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Configuration update").font(.title3.weight(.semibold))
+                        Text("Landed \(Formatting.ago(entry.date))").foregroundColor(.secondary)
+                    }
+                }
+
+                FieldGroup {
+                    Field("When") { Text(Formatting.long(entry.date)) }
+                    Field("Revision") { Text(landed.revision).font(.system(.body, design: .monospaced)) }
+                }
+
+                if !landed.commits.isEmpty {
+                    FieldGroup {
+                        ForEach(Array(landed.commits.enumerated()), id: \.offset) { _, c in
+                            Field(c.0) { Text(c.1) }
+                        }
+                    }
+                }
+
+                if let updates = landed.updates, !updates.isEmpty {
+                    FieldGroup {
+                        Field("Routine updates") { Text(updates.joined(separator: ", ")) }
+                    }
                 }
             }
             .padding(20)

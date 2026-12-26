@@ -9,6 +9,9 @@ import Foundation
 ///   status.json   {phase, message, time}: the last thing the sync did
 ///   pending.json  {revision, built_at, changes: ["abc1234 subject", ...]}:
 ///                 present only while an update waits for Install
+///   history.jsonl {revision, installed_at, changes: [...], updates: ["input", ...]}
+///                 per line, oldest first: what each install brought in.
+///                 `updates` names what automated bumps moved. Optional.
 struct ConfigSync {
     let stateDir: String
     let command: String
@@ -39,18 +42,38 @@ struct ConfigSync {
 
         var shortRevision: String { String(revision.prefix(8)) }
         var builtDate: Date? { builtAt.flatMap { ISO8601DateFormatter().date(from: $0) } }
-        /// ("abc1234", "subject") pairs.
-        var commits: [(String, String)] {
-            (changes ?? []).map { line in
-                guard let space = line.firstIndex(of: " ") else { return (line, "") }
-                return (String(line[..<space]), String(line[line.index(after: space)...]))
-            }
+        var commits: [(String, String)] { splitCommits(changes) }
+    }
+
+    /// One finished install.
+    struct Landed: Decodable, Hashable {
+        let revision: String
+        let installedAt: String
+        let changes: [String]?
+        let updates: [String]?
+
+        enum CodingKeys: String, CodingKey {
+            case revision, changes, updates
+            case installedAt = "installed_at"
+        }
+
+        var shortRevision: String { String(revision.prefix(8)) }
+        var date: Date { ISO8601DateFormatter().date(from: installedAt) ?? .distantPast }
+        var commits: [(String, String)] { splitCommits(changes) }
+    }
+
+    /// "abc1234 subject" lines as ("abc1234", "subject") pairs.
+    private static func splitCommits(_ lines: [String]?) -> [(String, String)] {
+        (lines ?? []).map { line in
+            guard let space = line.firstIndex(of: " ") else { return (line, "") }
+            return (String(line[..<space]), String(line[line.index(after: space)...]))
         }
     }
 
     struct State: Equatable {
         var status: Status?
         var offer: Offer?
+        var landed: [Landed] = []  // newest first
     }
 
     func read() -> State {
@@ -59,7 +82,18 @@ struct ConfigSync {
             guard let data = try? Data(contentsOf: url) else { return nil }
             return try? JSONDecoder().decode(T.self, from: data)
         }
-        return State(status: load("status.json"), offer: load("pending.json"))
+        return State(status: load("status.json"), offer: load("pending.json"), landed: readLanded())
+    }
+
+    /// The install history. A sync that writes none has none, and a line that
+    /// doesn't parse is skipped rather than hiding the rest.
+    private func readLanded() -> [Landed] {
+        let url = URL(fileURLWithPath: stateDir).appendingPathComponent("history.jsonl")
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        let decoder = JSONDecoder()
+        return data.split(separator: UInt8(ascii: "\n"))
+            .compactMap { try? decoder.decode(Landed.self, from: Data($0)) }
+            .reversed()
     }
 
     /// Runs `command args...` and reports its exit code and what it printed.

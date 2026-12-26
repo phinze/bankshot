@@ -244,6 +244,16 @@ for its progress. While an update waits, the key shows a count and the panel
 shows the update's revision and commits with an **Install** button, which
 runs `<command> install`. That's the only thing that counts on the key.
 
+If the sync also keeps a `history.jsonl`, each install shows up in the
+same timeline as the requests, so you can see that a change arrived. Each line is one install,
+oldest first; `updates` is for routine bumps, which fold into a single line:
+
+```json
+{"revision":"4f2a91c…","installed_at":"2026-01-15T14:43:04Z","changes":["4f2a91c editor: add a theme"],"updates":["nixpkgs"]}
+```
+
+The file is optional, and lines that don't parse are skipped.
+
 The menubar reads the daemon's activity log over its local socket every
 couple of seconds and changes nothing. Its source is in `swift/BankshotMenu`.
 To look at it without clicking the menu bar, `bankshot-menu --render-panel

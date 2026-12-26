@@ -18,11 +18,30 @@ struct KindTile: View {
                 .foregroundColor(.white)
         }
         .frame(width: size, height: size)
-        .accessibilityLabel(kind == "op" ? "1Password" : "SSH key")
+        .accessibilityLabel(label)
     }
 
-    private var tint: Color { kind == "op" ? Color(red: 0.16, green: 0.45, blue: 0.95) : Color(red: 0.10, green: 0.62, blue: 0.56) }
-    private var symbol: String { kind == "op" ? "key.fill" : "terminal.fill" }
+    private var label: String {
+        switch kind {
+        case "op": return "1Password"
+        case "config": return "Configuration"
+        default: return "SSH key"
+        }
+    }
+    private var tint: Color {
+        switch kind {
+        case "op": return Color(red: 0.16, green: 0.45, blue: 0.95)
+        case "config": return Color(red: 0.55, green: 0.36, blue: 0.96)
+        default: return Color(red: 0.10, green: 0.62, blue: 0.56)
+        }
+    }
+    private var symbol: String {
+        switch kind {
+        case "op": return "key.fill"
+        case "config": return "arrow.down"
+        default: return "terminal.fill"
+        }
+    }
 }
 
 /// How a request ended, as a compact colored label.

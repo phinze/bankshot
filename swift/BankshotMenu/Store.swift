@@ -11,6 +11,8 @@ import Foundation
 /// Install, comes from the sync's own files and is the only thing that badges.
 final class ActivityStore: ObservableObject {
     @Published private(set) var entries: [Entry] = []  // newest first
+    /// Requests and landed updates together, newest first.
+    @Published private(set) var timeline: [Entry] = []
     @Published private(set) var problem: String?
     @Published private(set) var loaded = false
     @Published var selection: Entry.ID?
@@ -101,15 +103,24 @@ final class ActivityStore: ObservableObject {
             if installRequested, s.status != sync.status || s.offer == nil {
                 installRequested = false
             }
+            let moved = s.landed != sync.landed
             sync = s
+            if moved { rebuildTimeline() }
         }
+    }
+
+    private func rebuildTimeline() {
+        timeline = Entry.timeline(requests: entries, landed: sync.landed)
     }
 
     private func apply(_ result: Result<[Entry], Error>) {
         switch result {
         case .success(let list):
             let newestFirst = Array(list.reversed())
-            if newestFirst != entries { entries = newestFirst }
+            if newestFirst != entries {
+                entries = newestFirst
+                rebuildTimeline()
+            }
             if problem != nil { problem = nil }
         case .failure(let err):
             let msg = err.localizedDescription
