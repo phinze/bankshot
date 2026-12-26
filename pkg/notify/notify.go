@@ -141,17 +141,6 @@ func (n *Notifier) NotifyRequest(title, subtitle, body, thread string) {
 	n.send(args...)
 }
 
-// joinLines joins the non-empty lines of a notification body.
-func joinLines(lines ...string) string {
-	var kept []string
-	for _, l := range lines {
-		if l != "" {
-			kept = append(kept, l)
-		}
-	}
-	return strings.Join(kept, "\n")
-}
-
 // NotifyClipboard posts a notification that a remote caller took the
 // clipboard's image, naming it and the image's size.
 func (n *Notifier) NotifyClipboard(origin string, size int) {

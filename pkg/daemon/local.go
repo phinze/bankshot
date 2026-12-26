@@ -144,15 +144,16 @@ func (d *Monitor) handleLocal(conn net.Conn, pid int, client *localDaemonClient)
 	switch req.Type {
 	case protocol.CommandOpen, protocol.CommandOpProxy, protocol.CommandClipboard:
 		// A fresh ID only this monitor knows, held in flight while the
-		// daemon asks the relay to vouch for it.
+		// daemon asks the relay to vouch for it, and dropped before the
+		// caller hears back.
 		callerID := req.ID
 		req.ID = uuid.New().String()
 		req.Origin = monitor.DescribeOrigin(pid)
 		d.inFlight.add(req.ID)
-		defer d.inFlight.remove(req.ID)
 		d.logger.Info("Passing local request to daemon", "type", req.Type, "origin", req.Origin.String())
 
 		resp, err := client.SendRequest(req)
+		d.inFlight.remove(req.ID)
 		if err != nil {
 			reply(protocol.NewErrorResponse(callerID, err))
 			return
@@ -164,10 +165,10 @@ func (d *Monitor) handleLocal(conn net.Conn, pid int, client *localDaemonClient)
 		req.ID = uuid.New().String()
 		req.Origin = monitor.DescribeOrigin(pid)
 		d.inFlight.add(req.ID)
-		defer d.inFlight.remove(req.ID)
 		d.logger.Info("Passing local request to daemon", "type", req.Type, "origin", req.Origin.String())
 
 		file, err := d.receiveClipboardFile(req, client)
+		d.inFlight.remove(req.ID)
 		if err != nil {
 			reply(protocol.NewErrorResponse(callerID, err))
 			return
