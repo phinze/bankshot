@@ -11,12 +11,13 @@ enum Scope: Hashable {
 /// selected request in detail.
 struct ActivityWindow: View {
     @ObservedObject var store: ActivityStore
+    @ObservedObject var chrome: WindowChrome
     @State private var scope: Scope? = .all
     @State private var search = ""
     @State private var sortOrder = [KeyPathComparator(\Entry.order, order: .reverse)]
 
     var body: some View {
-        NavigationSplitView {
+        NavigationSplitView(columnVisibility: $chrome.columns) {
             Sidebar(store: store, scope: $scope)
                 .navigationSplitViewColumnWidth(min: 180, ideal: 200, max: 260)
         } content: {
@@ -31,17 +32,16 @@ struct ActivityWindow: View {
                         DetailView(entry: entry)
                     }
                 } else {
-                    EmptyState(symbol: "sidebar.right", title: "No Selection", message: "Pick a request to see who asked, why, and how it ended.")
+                    EmptyState(symbol: "sidebar.right", title: "No Selection", message: "Pick a row to see what happened and why.")
                         .frame(maxHeight: .infinity)
                 }
             }
             .navigationSplitViewColumnWidth(min: 260, ideal: 300, max: 420)
         }
         .searchable(text: $search, placement: .sidebar, prompt: "Search activity")
-        .navigationTitle(title)
-        .navigationSubtitle(subtitle)
+        .onAppear { chrome.setTitle(title, subtitle) }
+        .onChange(of: [title, subtitle]) { chrome.setTitle($0[0], $0[1]) }
         .frame(minWidth: 860, minHeight: 440)
-        .background(WindowLifecycle(store: store))
     }
 
     private var title: String {
@@ -79,11 +79,7 @@ struct ActivityWindow: View {
         }
         let q = search.trimmingCharacters(in: .whitespaces)
         if !q.isEmpty {
-            list = list.filter { e in
-                ([e.subject, e.caller, e.requester, e.reason ?? "", e.outcome ?? ""]
-                    + (e.landed.map { [$0.revision] + ($0.changes ?? []) + ($0.updates ?? []) } ?? []))
-                    .contains { $0.localizedCaseInsensitiveContains(q) }
-            }
+            list = list.filter { $0.matches(q) }
         }
         return list.sorted(using: sortOrder)
     }
@@ -310,6 +306,96 @@ private struct Field<Value: View>: View {
     }
 }
 
+/// What the activity view and its AppKit window share: a hosted view's own
+/// title and sidebar button don't reach the window.
+final class WindowChrome: ObservableObject {
+    @Published var columns = NavigationSplitViewVisibility.all
+    /// The view can appear, and set its title, before its window is attached.
+    weak var window: NSWindow? { didSet { applyTitle() } }
+    private var title = "All Activity"
+    private var subtitle = ""
+
+    func setTitle(_ title: String, _ subtitle: String) {
+        self.title = title
+        self.subtitle = subtitle
+        applyTitle()
+    }
+
+    private func applyTitle() {
+        window?.title = title
+        window?.subtitle = subtitle
+    }
+}
+
+/// Owns the activity window, and makes Bankshot a regular app while it's open:
+/// in the Dock and Cmd-Tab, with its own menus.
+///
+/// This is an AppKit window rather than a SwiftUI Window scene. Opened from a
+/// menu bar app, that scene laid its content out under the title bar, and only
+/// its first opening could be told apart to make the app a regular one.
+final class ActivityWindowController: NSObject, NSWindowDelegate, NSToolbarDelegate {
+    static let shared = ActivityWindowController()
+    private let chrome = WindowChrome()
+    private var window: NSWindow?
+
+    func show(_ store: ActivityStore) {
+        let window = self.window ?? makeWindow(store)
+        self.window = window
+        NSApp.setActivationPolicy(.regular)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        if let out = flagValue("--snapshot-window") {
+            if let id = flagValue("--select").flatMap(Int.init) { store.selection = id }
+            snapshot(window, to: out)
+        }
+    }
+
+    private func makeWindow(_ store: ActivityStore) -> NSWindow {
+        let window = NSWindow(contentViewController: NSHostingController(
+            rootView: ActivityWindow(store: store, chrome: chrome)))
+        chrome.window = window
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        let toolbar = NSToolbar(identifier: "BankshotActivity")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        window.toolbar = toolbar
+        window.toolbarStyle = .unified
+        window.isReleasedWhenClosed = false
+        window.delegate = self
+        window.setContentSize(NSSize(width: 1100, height: 640))
+        window.center()
+        window.setFrameAutosaveName("BankshotActivity")
+        return window
+    }
+
+    private static let sidebarItem = NSToolbarItem.Identifier("sidebar")
+
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [Self.sidebarItem] }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [Self.sidebarItem] }
+
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
+                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        guard id == Self.sidebarItem else { return nil }
+        let item = NSToolbarItem(itemIdentifier: id)
+        item.label = "Sidebar"
+        item.toolTip = "Show or hide the sidebar"
+        item.image = NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "Toggle Sidebar")
+        item.isBordered = true
+        item.isNavigational = true
+        item.target = self
+        item.action = #selector(toggleSidebar)
+        return item
+    }
+
+    @objc func toggleSidebar() {
+        withAnimation { chrome.columns = chrome.columns == .all ? .doubleColumn : .all }
+    }
+
+    func windowWillClose(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+    }
+}
+
 /// Draws the window's content to out.png and out-dark.png, then quits:
 /// a way to look at the window without screen recording permission.
 private func snapshot(_ window: NSWindow, to path: String) {
@@ -327,43 +413,4 @@ private func snapshot(_ window: NSWindow, to path: String) {
         }
     }
     take(0)
-}
-
-/// Shows a Dock icon while the window is open, so it behaves like a normal
-/// app window (Cmd-Tab, Mission Control).
-/// Also closes the window if SwiftUI opens it on launch unasked.
-private struct WindowLifecycle: NSViewRepresentable {
-    let store: ActivityStore
-
-    func makeNSView(context: Context) -> NSView { Hook(store: store) }
-    func updateNSView(_ nsView: NSView, context: Context) {}
-
-    final class Hook: NSView {
-        let store: ActivityStore
-        private var token: NSObjectProtocol?
-        init(store: ActivityStore) { self.store = store; super.init(frame: .zero) }
-        required init?(coder: NSCoder) { fatalError() }
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            guard let window, token == nil else { return }
-            guard AppState.shared.windowRequested else {
-                DispatchQueue.main.async { window.close() }
-                return
-            }
-            if let out = flagValue("--snapshot-window") {
-                if let id = flagValue("--select").flatMap(Int.init) { store.selection = id }
-                snapshot(window, to: out)
-            }
-            NSApp.setActivationPolicy(.regular)
-            NSApp.activate(ignoringOtherApps: true)
-            token = NotificationCenter.default.addObserver(forName: NSWindow.willCloseNotification, object: window, queue: .main) { [weak self] _ in
-                guard let self else { return }
-                AppState.shared.windowRequested = false
-                NSApp.setActivationPolicy(.accessory)
-                if let t = self.token { NotificationCenter.default.removeObserver(t) }
-                self.token = nil
-            }
-        }
-    }
 }

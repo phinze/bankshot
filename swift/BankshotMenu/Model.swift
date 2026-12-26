@@ -126,6 +126,19 @@ struct Entry: Codable, Identifiable, Equatable, Hashable {
 }
 
 extension Entry {
+    /// Whether a search for q should find this.
+    func matches(_ q: String) -> Bool {
+        var texts: [String] = [subject, caller, requester]
+        if let reason { texts.append(reason) }
+        if let outcome { texts.append(outcome) }
+        if let landed {
+            texts.append(landed.revision)
+            texts += landed.changes ?? []
+            texts += landed.updates ?? []
+        }
+        return texts.contains { $0.localizedCaseInsensitiveContains(q) }
+    }
+
     init(landed: ConfigSync.Landed) {
         // Requests count up from 1, so a negative ID can't be one of theirs.
         self.init(id: -Int(max(1, landed.date.timeIntervalSince1970)), time: landed.installedAt, kind: "config", caller: "",

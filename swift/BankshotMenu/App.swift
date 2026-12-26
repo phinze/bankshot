@@ -1,16 +1,6 @@
 import AppKit
 import SwiftUI
 
-/// Process-wide state that isn't part of the activity data.
-final class AppState {
-    static let shared = AppState()
-    /// Set when the user asks for the activity window, so one SwiftUI opens
-    /// on its own at launch can be told apart and closed.
-    var windowRequested = false
-    /// `--open-window` was passed; the menu bar label acts on it.
-    var openAtLaunch = false
-}
-
 /// Where bankshotd listens: `--socket PATH`, else $BANKSHOT_SOCKET, else
 /// the daemon's default, ~/.bankshot.sock.
 func socketPath() -> String {
@@ -43,10 +33,6 @@ struct BankshotMenuApp: App {
             exit(0)
         }
         store.start()
-        // `--open-window` opens the activity window at launch.
-        if CommandLine.arguments.contains("--open-window") {
-            AppState.shared.openAtLaunch = true
-        }
     }
 
     var body: some Scene {
@@ -56,13 +42,11 @@ struct BankshotMenuApp: App {
             MenuBarLabel(store: store)
         }
         .menuBarExtraStyle(.window)
-
-        Window("Bankshot Activity", id: "activity") {
-            ActivityWindow(store: store)
-        }
-        .defaultSize(width: 1100, height: 640)
         .commands {
-            CommandGroup(replacing: .newItem) {}
+            CommandGroup(replacing: .newItem) {
+                Button("Close Window") { NSApp.keyWindow?.performClose(nil) }
+                    .keyboardShortcut("w")
+            }
         }
     }
 }

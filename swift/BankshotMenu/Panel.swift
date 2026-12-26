@@ -6,16 +6,13 @@ import SwiftUI
 /// never counts; only what needs Paul does (an update waiting for Install).
 struct MenuBarLabel: View {
     @ObservedObject var store: ActivityStore
-    @Environment(\.openWindow) private var openWindow
 
     var body: some View {
         icon.onAppear {
-            // The label is the one view on screen at launch, so it's where
-            // `--open-window` can reach openWindow.
-            guard AppState.shared.openAtLaunch else { return }
-            AppState.shared.openAtLaunch = false
-            AppState.shared.windowRequested = true
-            openWindow(id: "activity")
+            // `--open-window` opens the activity window at launch. The label
+            // appearing is the first sign the app is up and running.
+            guard CommandLine.arguments.contains("--open-window") else { return }
+            ActivityWindowController.shared.show(store)
         }
     }
 
@@ -43,7 +40,6 @@ struct PanelView: View {
     @ObservedObject var store: ActivityStore
     /// Lays out without AppKit-backed views, which ImageRenderer can't draw.
     var staticRender = false
-    @Environment(\.openWindow) private var openWindow
 
     private let maxRows = 30
 
@@ -192,9 +188,7 @@ struct PanelView: View {
 
     private func showWindow(_ selection: Entry.ID?) {
         if let selection { store.selection = selection }
-        AppState.shared.windowRequested = true
-        openWindow(id: "activity")
-        NSApp.activate(ignoringOtherApps: true)
+        ActivityWindowController.shared.show(store)
     }
 }
 
