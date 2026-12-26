@@ -116,6 +116,10 @@ struct ActivityWindow: View {
             .width(min: 80, ideal: 130)
         }
         .tableStyle(.inset(alternatesRowBackgrounds: false))
+        // Rows that arrive while scrolled out of view get this height until
+        // they're measured, and the default 24 can stick and cut them off. So
+        // it's the height of a full two-line row.
+        .environment(\.defaultMinListRowHeight, 44)
         .overlay {
             if rows.isEmpty {
                 EmptyState(symbol: search.isEmpty ? "tray" : "magnifyingglass",
